@@ -1,0 +1,5 @@
+node_modules/
+.env
+uploads/equipment/*
+!uploads/equipment/.gitkeep
+*.log

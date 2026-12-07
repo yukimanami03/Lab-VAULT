@@ -1,0 +1,6 @@
+{
+  "name": "LabVault — Computer Lab Equipment Borrowing System",
+  "description": "Computer Lab Equipment Borrowing System with Student Portal and Admin Management Console for equipment reservations, waitlists, condition tracking, and overdue detection.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
