@@ -194,7 +194,7 @@ export function AdminPortal() {
   const [confirmState, setConfirmState] = useState<PendingAdminConfirm | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
 
-  const [reqFilter, setReqFilter] = useState<'All' | RequestStatus>('All');
+  const [reqFilter, setReqFilter] = useState<'All' | 'Waitlist' | RequestStatus>('All');
   const [reqSearch, setReqSearch] = useState('');
   const [reqPage, setReqPage] = useState(1);
   const [overduePage, setOverduePage] = useState(1);
@@ -336,7 +336,7 @@ export function AdminPortal() {
   const filteredRequests = useMemo(() => {
     const q = reqSearch.trim().toLowerCase();
     return requests.filter((r) => {
-      const stOk = reqFilter === 'All' || r.status === reqFilter;
+      const stOk = reqFilter === 'All' || (reqFilter !== 'Waitlist' && r.status === reqFilter);
       const qOk =
         !q ||
         r.id.toLowerCase().includes(q) ||
@@ -346,6 +346,17 @@ export function AdminPortal() {
       return stOk && qOk;
     });
   }, [requests, reqFilter, reqSearch]);
+
+  const filteredWaitlist = useMemo(() => {
+    const q = reqSearch.trim().toLowerCase();
+    return waitlist.filter(
+      (entry) =>
+        !q ||
+        entry.studentName.toLowerCase().includes(q) ||
+        entry.studentId.toLowerCase().includes(q) ||
+        entry.equipmentName.toLowerCase().includes(q)
+    );
+  }, [waitlist, reqSearch]);
 
   const filteredEquipment = useMemo(() => {
     const q = eqSearch.trim().toLowerCase();
@@ -394,6 +405,13 @@ export function AdminPortal() {
     const start = (safePage - 1) * REQUESTS_PAGE_SIZE;
     return filteredRequests.slice(start, start + REQUESTS_PAGE_SIZE);
   }, [filteredRequests, reqPage]);
+
+  const paginatedWaitlist = useMemo(() => {
+    const totalPages = Math.max(1, Math.ceil(filteredWaitlist.length / REQUESTS_PAGE_SIZE));
+    const safePage = Math.min(reqPage, totalPages);
+    const start = (safePage - 1) * REQUESTS_PAGE_SIZE;
+    return filteredWaitlist.slice(start, start + REQUESTS_PAGE_SIZE);
+  }, [filteredWaitlist, reqPage]);
 
   const eqPageSize = eqViewMode === 'grid' ? 9 : EQUIPMENT_PAGE_SIZE;
 
@@ -1335,18 +1353,19 @@ export function AdminPortal() {
                         setReqSearch(e.target.value);
                         setReqPage(1);
                       }}
-                      placeholder="Search request ID, student, or equipment..."
+                      placeholder="Search request, student, or equipment..."
                       className={s.searchInput}
                     />
                   </div>
                   <span className={s.recordCount}>
-                    {filteredRequests.length} record{filteredRequests.length === 1 ? '' : 's'}
+                    {reqFilter === 'Waitlist' ? filteredWaitlist.length : filteredRequests.length}{' '}
+                    record{(reqFilter === 'Waitlist' ? filteredWaitlist.length : filteredRequests.length) === 1 ? '' : 's'}
                   </span>
                 </div>
 
                 <div className={s.pillFilterRow}>
                   {(
-                    ['All', 'Pending', 'Approved', 'Borrowed', 'Overdue', 'Returned', 'Rejected', 'Cancelled'] as const
+                    ['All', 'Pending', 'Approved', 'Borrowed', 'Overdue', 'Returned', 'Rejected', 'Cancelled', 'Waitlist'] as const
                   ).map((st) => (
                     <button
                       key={st}
@@ -1364,7 +1383,65 @@ export function AdminPortal() {
               </div>
 
               <div className={s.tableCard}>
-                {filteredRequests.length === 0 ? (
+                {reqFilter === 'Waitlist' && (
+                  filteredWaitlist.length === 0 ? (
+                    <div className={s.emptyBoxSm}>
+                      No students are currently waiting for equipment matching this search.
+                    </div>
+                  ) : (
+                    <>
+                      <div className={s.tableScroll}>
+                        <table className={s.table}>
+                          <thead>
+                            <tr className={s.theadRow}>
+                              <th className={s.th}>Queue</th>
+                              <th className={s.th}>Student</th>
+                              <th className={s.th}>Equipment</th>
+                              <th className={s.th}>Joined</th>
+                              <th className={s.th}>Availability</th>
+                            </tr>
+                          </thead>
+                          <tbody className={s.tbody}>
+                            {paginatedWaitlist.map((entry) => (
+                              <tr key={entry.id} className={s.equipTableRow}>
+                                <td className={s.tdId}>#{entry.position}</td>
+                                <td className={s.tdPad}>
+                                  <div className={s.cellPrimaryText}>{entry.studentName}</div>
+                                  <div className={s.cellMonoSub}>{entry.studentId}</div>
+                                </td>
+                                <td className={s.tdPad}>
+                                  <div className={s.cellPrimaryText}>{entry.equipmentName}</div>
+                                </td>
+                                <td className={s.tdDates}>
+                                  {new Date(entry.joinedAt).toLocaleString()}
+                                </td>
+                                <td className={s.tdStatus}>
+                                  <span
+                                    className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${
+                                      entry.isAvailableNow
+                                        ? 'bg-[#F4F7F2] text-[#315C43]'
+                                        : 'bg-amber-50 text-amber-800'
+                                    }`}
+                                  >
+                                    {entry.isAvailableNow ? 'Available now' : 'Waiting'}
+                                  </span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <PaginationBar
+                        currentPage={reqPage}
+                        totalItems={filteredWaitlist.length}
+                        pageSize={REQUESTS_PAGE_SIZE}
+                        onPageChange={setReqPage}
+                        itemLabel="waitlist entries"
+                      />
+                    </>
+                  )
+                )}
+                {reqFilter !== 'Waitlist' && (filteredRequests.length === 0 ? (
                   <div className={s.emptyBoxSm}>
                     No borrow requests match this search or status filter.
                   </div>
@@ -1470,7 +1547,7 @@ export function AdminPortal() {
                     itemLabel="requests"
                   />
                   </>
-                )}
+                ))}
               </div>
             </motion.section>
           )}

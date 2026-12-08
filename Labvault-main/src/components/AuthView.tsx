@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
   Briefcase,
+  CalendarDays,
   CheckCircle2,
   Cpu,
   Eye,
@@ -12,6 +13,7 @@ import {
   ShieldCheck,
   User,
   UserPlus,
+  UsersRound,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useLab } from '../context/LabContext';
@@ -575,36 +577,42 @@ export function AuthView() {
                     <label htmlFor="reg-year" className={s.label}>
                       Year Level
                     </label>
-                    <select
-                      id="reg-year"
-                      required
-                      value={regYearLevel}
-                      onChange={(e) => setRegYearLevel(e.target.value)}
-                      className={s.inputText}
-                    >
-                      <option value="">Select year</option>
-                      {[1, 2, 3, 4, 5].map((year) => (
-                        <option key={year} value={year}>
-                          Year {year}
-                        </option>
-                      ))}
-                    </select>
+                    <div className={s.inputWrap}>
+                      <CalendarDays className={s.inputIcon} />
+                      <select
+                        id="reg-year"
+                        required
+                        value={regYearLevel}
+                        onChange={(e) => setRegYearLevel(e.target.value)}
+                        className={s.inputText}
+                      >
+                        <option value="">Select year</option>
+                        {[1, 2, 3, 4, 5].map((year) => (
+                          <option key={year} value={year}>
+                            Year {year}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
                   <div>
                     <label htmlFor="reg-section" className={s.label}>
                       Section
                     </label>
-                    <input
-                      id="reg-section"
-                      type="text"
-                      required
-                      maxLength={5}
-                      pattern="[A-Za-z0-9]{1,5}"
-                      value={regSection}
-                      onChange={(e) => setRegSection(e.target.value)}
-                      placeholder="e.g. A"
-                      className={s.inputText}
-                    />
+                    <div className={s.inputWrap}>
+                      <UsersRound className={s.inputIcon} />
+                      <input
+                        id="reg-section"
+                        type="text"
+                        required
+                        maxLength={5}
+                        pattern="[A-Za-z0-9]{1,5}"
+                        value={regSection}
+                        onChange={(e) => setRegSection(e.target.value)}
+                        placeholder="e.g. A"
+                        className={s.inputText}
+                      />
+                    </div>
                   </div>
                 </div>
 

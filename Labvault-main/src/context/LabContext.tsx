@@ -203,6 +203,8 @@ interface LabContextValue {
   runOverdueDetection: () => Promise<ActionResult & { count: number }>;
 }
 
+const AUTH_TOKEN_STORAGE_KEY = 'labvault-auth-token';
+
 const LabContext = createContext<LabContextValue | null>(null);
 
 export function LabProvider({ children }: { children: React.ReactNode }) {
@@ -239,8 +241,17 @@ export function LabProvider({ children }: { children: React.ReactNode }) {
     }, 4500);
   }, []);
 
+  const updateSessionToken = useCallback((token: string | null) => {
+    if (token) {
+      window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
+    } else {
+      window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+    }
+    setAuthToken(token);
+  }, []);
+
   const clearSessionState = useCallback(() => {
-    setAuthToken(null);
+    updateSessionToken(null);
     setPortalMode(null);
     setCurrentAdmin(null);
     setCurrentStudent(null);
@@ -250,36 +261,28 @@ export function LabProvider({ children }: { children: React.ReactNode }) {
     setWaitlist([]);
     setLogs([]);
     setCategories([]);
-  }, []);
+  }, [updateSessionToken]);
 
   const refreshAuthStatus = useCallback(async () => {
-    try {
-      const [statusRes, programsRes] = await Promise.all([
-        apiRequest<AuthStatusInfo>('/api/auth/status'),
-        apiRequest<{ items: ProgramOption[] }>('/api/lookups/programs'),
-      ]);
-      if (statusRes.ok) {
-        setAuthStatus({
-          adminInitialized: Boolean(statusRes.data.adminInitialized),
-          envPasscodeActive: Boolean(statusRes.data.envPasscodeActive),
-          databaseMode: statusRes.data.databaseMode === 'mariadb' ? 'mariadb' : 'mysql',
-        });
-      } else {
-        notify('error', statusRes.data.error || 'Could not connect to the LabVault API.');
-      }
-      if (programsRes.ok) {
-        setPrograms(programsRes.data.items || []);
-      } else {
-        notify('error', programsRes.data.error || 'Could not load student registration programs.');
-      }
-    } finally {
-      setAuthReady(true);
+    const [statusRes, programsRes] = await Promise.all([
+      apiRequest<AuthStatusInfo>('/api/auth/status'),
+      apiRequest<{ items: ProgramOption[] }>('/api/lookups/programs'),
+    ]);
+    if (statusRes.ok) {
+      setAuthStatus({
+        adminInitialized: Boolean(statusRes.data.adminInitialized),
+        envPasscodeActive: Boolean(statusRes.data.envPasscodeActive),
+        databaseMode: statusRes.data.databaseMode === 'mariadb' ? 'mariadb' : 'mysql',
+      });
+    } else {
+      notify('error', statusRes.data.error || 'Could not connect to the LabVault API.');
+    }
+    if (programsRes.ok) {
+      setPrograms(programsRes.data.items || []);
+    } else {
+      notify('error', programsRes.data.error || 'Could not load student registration programs.');
     }
   }, [notify]);
-
-  useEffect(() => {
-    void refreshAuthStatus();
-  }, [refreshAuthStatus]);
 
   const fetchStateWithToken = useCallback(
     async (token: string) => {
@@ -315,6 +318,15 @@ export function LabProvider({ children }: { children: React.ReactNode }) {
                 equipmentName: string;
                 studentIds: string[];
               }[];
+              waitlistEntries: {
+                id: string | number;
+                equipmentId: string | number;
+                equipmentName: string;
+                studentId: string;
+                studentName: string;
+                joinedAt: string;
+                notifiedAt: string | null;
+              }[];
             }>('/api/admin/dashboard', { token }),
             apiRequest<{ items: { id: number; name: string }[] }>('/api/lookups/categories', { token }),
           ]);
@@ -331,20 +343,26 @@ export function LabProvider({ children }: { children: React.ReactNode }) {
           setStudents(studentRows.map(mapStudent));
           setEquipment(equipmentRows.map(mapEquipment));
           setRequests(requestRows.map((request) => mapRequest(request, today)));
+          const queuePositions = new Map<string, number>();
           setWaitlist(
-            dashboardRes.data.waitlistDemand.flatMap((demand) =>
-              demand.studentIds.map((studentId, index) => ({
-                id: `${demand.equipmentId}-${studentId}`,
-                ownerUid: studentId,
-                equipmentId: String(demand.equipmentId),
-                equipmentName: demand.equipmentName,
-                studentId,
-                studentName: '',
-                joinedAt: '',
-                status: 'Waiting' as const,
-                position: index + 1,
-              }))
-            )
+            dashboardRes.data.waitlistEntries.map((entry) => {
+              const equipmentId = String(entry.equipmentId);
+              const position = (queuePositions.get(equipmentId) ?? 0) + 1;
+              queuePositions.set(equipmentId, position);
+              const isAvailableNow = entry.notifiedAt !== null;
+              return {
+                id: String(entry.id),
+                ownerUid: entry.studentId,
+                equipmentId,
+                equipmentName: entry.equipmentName,
+                studentId: entry.studentId,
+                studentName: entry.studentName,
+                joinedAt: entry.joinedAt,
+                status: isAvailableNow ? 'Notified' : 'Waiting',
+                position,
+                isAvailableNow,
+              };
+            })
           );
           setLogs(auditRows.map(mapAudit));
         } else {
@@ -381,6 +399,26 @@ export function LabProvider({ children }: { children: React.ReactNode }) {
     },
     [clearSessionState, notify]
   );
+
+  useEffect(() => {
+    let active = true;
+    const restoreSession = async () => {
+      try {
+        await refreshAuthStatus();
+        const savedToken = window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+        if (savedToken) {
+          updateSessionToken(savedToken);
+          await fetchStateWithToken(savedToken);
+        }
+      } finally {
+        if (active) setAuthReady(true);
+      }
+    };
+    void restoreSession();
+    return () => {
+      active = false;
+    };
+  }, [fetchStateWithToken, refreshAuthStatus, updateSessionToken]);
 
   const refreshState = useCallback(async () => {
     if (!authToken) return false;
@@ -425,7 +463,7 @@ export function LabProvider({ children }: { children: React.ReactNode }) {
       }
 
       const student = mapStudent(res.data.user);
-      setAuthToken(res.data.token);
+      updateSessionToken(res.data.token);
       setCurrentStudent(student);
       setPortalMode('student');
       if (!(await fetchStateWithToken(res.data.token))) {
@@ -434,7 +472,7 @@ export function LabProvider({ children }: { children: React.ReactNode }) {
       }
       return { ok: true, message: `Welcome back, ${student.fullName}!` };
     },
-    [clearSessionState, fetchStateWithToken]
+    [clearSessionState, fetchStateWithToken, updateSessionToken]
   );
 
   const registerStudent = useCallback(
@@ -489,7 +527,7 @@ export function LabProvider({ children }: { children: React.ReactNode }) {
       }
 
       const student = mapStudent(res.data.user);
-      setAuthToken(res.data.token);
+      updateSessionToken(res.data.token);
       setCurrentStudent(student);
       setPortalMode('student');
       if (!(await fetchStateWithToken(res.data.token))) {
@@ -498,7 +536,7 @@ export function LabProvider({ children }: { children: React.ReactNode }) {
       }
       return { ok: true, message: 'Student account registered! Welcome to LabVault.' };
     },
-    [clearSessionState, fetchStateWithToken]
+    [clearSessionState, fetchStateWithToken, updateSessionToken]
   );
 
   const loginAdmin = useCallback(
@@ -524,7 +562,7 @@ export function LabProvider({ children }: { children: React.ReactNode }) {
       }
 
       const admin = mapAdmin(res.data.user);
-      setAuthToken(res.data.token);
+      updateSessionToken(res.data.token);
       setCurrentAdmin(admin);
       setPortalMode('admin');
       if (!(await fetchStateWithToken(res.data.token))) {
@@ -534,7 +572,7 @@ export function LabProvider({ children }: { children: React.ReactNode }) {
       await refreshAuthStatus();
       return { ok: true, message: 'Signed in to Admin Console.' };
     },
-    [clearSessionState, fetchStateWithToken, refreshAuthStatus]
+    [clearSessionState, fetchStateWithToken, refreshAuthStatus, updateSessionToken]
   );
 
   const setupAdmin = useCallback(
@@ -578,7 +616,7 @@ export function LabProvider({ children }: { children: React.ReactNode }) {
       }
 
       const admin = mapAdmin(res.data.user);
-      setAuthToken(res.data.token);
+      updateSessionToken(res.data.token);
       setCurrentAdmin(admin);
       setPortalMode('admin');
       if (!(await fetchStateWithToken(res.data.token))) {
@@ -588,7 +626,7 @@ export function LabProvider({ children }: { children: React.ReactNode }) {
       await refreshAuthStatus();
       return { ok: true, message: 'Lab Custodian account initialized! Signed in to Admin Console.' };
     },
-    [clearSessionState, fetchStateWithToken, refreshAuthStatus]
+    [clearSessionState, fetchStateWithToken, refreshAuthStatus, updateSessionToken]
   );
 
   const logout = useCallback(async () => {

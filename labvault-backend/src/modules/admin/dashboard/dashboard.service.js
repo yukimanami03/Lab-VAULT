@@ -12,6 +12,7 @@ async function getDashboard() {
     categoryStock,
     conditionStatus,
     waitlistDemand,
+    waitlistEntries,
     pendingRows,
     overdueRows,
   ] = await Promise.all([
@@ -57,6 +58,14 @@ async function getDashboard() {
        ORDER BY waiting DESC, e.name
        LIMIT 5`
     ),
+    query(
+      `SELECT w.waitlist_id, w.equipment_id, e.name AS equipment_name,
+              w.student_id, s.full_name AS student_name, w.joined_at, w.notified_at
+       FROM waitlist w
+       JOIN equipment e ON e.equipment_id = w.equipment_id
+       JOIN student_account s ON s.student_id = w.student_id
+       ORDER BY e.name, w.joined_at, w.waitlist_id`
+    ),
     query(`${ADMIN_REQUEST_SELECT} WHERE br.status_id = 1 ORDER BY br.requested_at, br.request_id LIMIT 5`),
     query(`${ADMIN_REQUEST_SELECT} WHERE br.status_id = 3 AND br.due_date < CURDATE() ORDER BY br.due_date, br.request_id LIMIT 5`),
   ]);
@@ -98,6 +107,15 @@ async function getDashboard() {
       equipmentName: row.equipment_name,
       waiting: Number(row.waiting),
       studentIds: row.student_ids ? row.student_ids.split(', ') : [],
+    })),
+    waitlistEntries: waitlistEntries.map((row) => ({
+      id: row.waitlist_id,
+      equipmentId: row.equipment_id,
+      equipmentName: row.equipment_name,
+      studentId: row.student_id,
+      studentName: row.student_name,
+      joinedAt: row.joined_at,
+      notifiedAt: row.notified_at,
     })),
     pendingRequests: pendingRows.map(mapRequest),
     overdueAlerts: overdueRows.map(mapRequest),
